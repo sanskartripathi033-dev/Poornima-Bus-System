@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+/* ── PU DigiBus design tokens ─────────────────────────────
+   Editorial transit utility: light-first, hairline borders,
+   high-contrast ink, colour reserved for transit states. */
+@theme {
+  --color-canvas: #F7F8FA;
+  --color-surface: #FFFFFF;
+  --color-ink: #0F172A;
+  --color-ink-2: #475569;
+  --color-line: #E2E8F0;
+  --color-line-strong: #CBD5E1;
+  --color-ok: #0D9488;
+  --color-ok-strong: #15803D;
+  --color-warn: #B45309;
+  --color-off: #64748B;
+  --color-bad: #B91C1C;
+  --color-lime: #C8F169;
+
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    /* Campus photo behind the light canvas: a heavy white scrim keeps the
+       editorial theme and text contrast intact. */
+    background-image:
+      linear-gradient(180deg, rgba(247, 248, 250, 0.92) 0%, rgba(247, 248, 250, 0.96) 55%, rgba(247, 248, 250, 0.94) 100%),
+      url('/poornima-university.webp');
+    background-size: cover;
+    background-position: center 35%;
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: #0F172A;
+    color: #FFFFFF;
+  }
+}
+
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* ── Scrollbar ─────────────────────────────────────────── */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+/* ── Leaflet overrides ─────────────────────────────────── */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #EEF1F5;
+}
+.leaflet-popup-content-wrapper {
+  border-radius: 8px;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  color: #0F172A;
+}
+.leaflet-popup-content { margin: 10px 12px; font-size: 12px; }
+.leaflet-control-zoom a {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border-color: #E2E8F0 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+.leaflet-control-zoom a:hover { background-color: #F7F8FA !important; }
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #64748B !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a { color: #475569 !important; }
+
+/* ── Animations ────────────────────────────────────────── */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in { animation: fade-in 0.2s ease-out both; }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.live-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+
+/* ── Landing page motion ──────────────────────────────── */
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 32s linear infinite;
+}
+.marquee-track:hover { animation-play-state: paused; }
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@keyframes float-soft {
+  0%, 100% { transform: translateY(0) rotate(var(--tilt, 0deg)); }
+  50% { transform: translateY(-8px) rotate(var(--tilt, 0deg)); }
+}
+.float-soft { animation: float-soft 5.5s ease-in-out infinite; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 26%;
+    }
+  }
+}
+
+.text-outline {
+  color: transparent;
+  -webkit-text-stroke: 2px #0F172A;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .marquee-track, .float-soft { animation: none; }
+}
+
+/* Map marker markup (Leaflet divIcon renders raw HTML). */
+.pu-map-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+}

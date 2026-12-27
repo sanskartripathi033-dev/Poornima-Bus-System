@@ -1,0 +1,229 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Role helpers (role is read from profiles/{uid}) ─────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() {
+      return request.auth.token.email != null ? request.auth.token.email.lower() : '';
+    }
+
+    function profileRef(uid) {
+      return /databases/$(database)/documents/profiles/$(uid);
+    }
+
+    function myProfileRef() {
+      return profileRef(request.auth.uid);
+    }
+
+    function hasProfileDoc() {
+      return isSignedIn() && exists(myProfileRef());
+    }
+
+    function myProfile() {
+      return get(myProfileRef()).data;
+    }
+
+    function hasActiveProfile() {
+      return isVerified() && hasProfileDoc() && myProfile().is_active != false;
+    }
+
+    function myRole() {
+      return hasProfileDoc() ? myProfile().role : '';
+    }
+
+    // ── Staff allowlist (authorized_staff/{email}) ───────────────────────────
+    // Only emails listed here can open the admin or driver console.
+    function staffRef(email) {
+      return /databases/$(database)/documents/authorized_staff/$(email);
+    }
+
+    function hasMyStaffDoc() {
+      return isVerified() && myEmail() != '' && exists(staffRef(myEmail()));
+    }
+
+    function myStaff() {
+      return get(staffRef(myEmail())).data;
+    }
+
+    function isAuthorizedFor(role) {
+      return hasMyStaffDoc() && myStaff().is_active != false && myStaff().role == role;
+    }
+
+    function staffRoleFor(email) {
+      return email != '' &&
+        exists(staffRef(email)) &&
+        get(staffRef(email)).data.is_active != false &&
+        get(staffRef(email)).data.role in ['admin', 'driver']
+        ? get(staffRef(email)).data.role
+        : '';
+    }
+
+    function isAdmin() {
+      return hasActiveProfile() && myRole() == 'admin' && isAuthorizedFor('admin');
+    }
+
+    function isDriver() {
+      return hasActiveProfile() && myRole() == 'driver' && isAuthorizedFor('driver');
+    }
+
+    function busRef(busId) {
+      return /databases/$(database)/documents/buses/$(busId);
+    }
+
+    function isAssignedDriverOf(busId) {
+      return isDriver() && exists(busRef(busId)) &&
+        get(busRef(busId)).data.assigned_driver_id == request.auth.uid;
+    }
+
+    function passRef(passId) {
+      return /databases/$(database)/documents/bus_passes/$(passId);
+    }
+
+    // ── authorized_staff ────────────────────────────────────────────────────
+    match /authorized_staff/{email} {
+      // A user can read only their own entry (for role sync during sign in).
+      // Entries are written from the Firebase console or the server admin API.
+      allow read: if isVerified() && myEmail() == email;
+      allow write: if false;
+    }
+
+    // ── profiles ────────────────────────────────────────────────────────────
+    match /profiles/{uid} {
+      // Own profile is readable by the signed-in user (needed for the
+      // deactivated/verification screens). Admins read all. Drivers can read
+      // student profiles for the boarding pass check.
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid ||
+        isAdmin() ||
+        (isDriver() && resource.data.role == 'student')
+      );
+
+      // Self sign-up creates a student profile. A verified email listed in
+      // authorized_staff can create a staff profile with the listed role.
+      allow create: if isSignedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.is_active == true &&
+        request.resource.data.email.lower() == myEmail() &&
+        request.resource.data.keys().hasOnly([
+          'full_name', 'email', 'role', 'enrollment_no', 'department',
+          'phone', 'avatar_url', 'is_active', 'created_at'
+        ]) &&
+        request.resource.data.full_name is string &&
+        request.resource.data.full_name.size() >= 2 &&
+        (
+          request.resource.data.role == 'student' ||
+          (isVerified() && staffRoleFor(myEmail()) == request.resource.data.role)
+        );
+
+      // Users can edit limited profile fields only. Role, email and active
+      // flag cannot be changed by the user, except role sync against the
+      // authorized_staff allowlist (promotion or removal back to student).
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.is_active == resource.data.is_active &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'full_name', 'phone', 'department', 'enrollment_no', 'avatar_url'
+        ])
+      ) || (
+        isVerified() &&
+        request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) &&
+        (
+          request.resource.data.role == 'student' ||
+          (
+            request.resource.data.role in ['admin', 'driver'] &&
+            staffRoleFor(myEmail()) == request.resource.data.role
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // ── buses ───────────────────────────────────────────────────────────────
+    match /buses/{busId} {
+      allow read: if hasActiveProfile();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── routes ──────────────────────────────────────────────────────────────
+    match /routes/{routeId} {
+      allow read: if hasActiveProfile();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── stops ───────────────────────────────────────────────────────────────
+    match /stops/{stopId} {
+      allow read: if hasActiveProfile();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── bus_passes ──────────────────────────────────────────────────────────
+    match /bus_passes/{passId} {
+      allow read: if isAdmin() || (hasActiveProfile() && (
+        resource.data.student_id == request.auth.uid ||
+        (isDriver() && isAssignedDriverOf(resource.data.bus_id))
+      ));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── live_locations ──────────────────────────────────────────────────────
+    match /live_locations/{busId} {
+      allow read: if hasActiveProfile();
+      allow create, update: if isAdmin() || (
+        isAssignedDriverOf(busId) &&
+        request.resource.data.bus_id == busId &&
+        request.resource.data.driver_id == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'bus_id', 'driver_id', 'latitude', 'longitude', 'speed_kmh',
+          'heading', 'is_sharing', 'trip_direction', 'updated_at'
+        ]) &&
+        request.resource.data.is_sharing is bool &&
+        request.resource.data.trip_direction in ['to_campus', 'from_campus']
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ── daily_announcements ─────────────────────────────────────────────────
+    match /daily_announcements/{announcementId} {
+      allow read: if hasActiveProfile();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── daily_dispatches ────────────────────────────────────────────────────
+    match /daily_dispatches/{dispatchId} {
+      allow read: if hasActiveProfile();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── verification_logs ───────────────────────────────────────────────────
+    match /verification_logs/{logId} {
+      allow read: if isAdmin() || (
+        isDriver() && resource.data.checked_by == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        isDriver() &&
+        request.resource.data.checked_by == request.auth.uid &&
+        request.resource.data.result in ['eligible', 'ineligible'] &&
+        request.resource.data.reason is string &&
+        request.resource.data.keys().hasOnly([
+          'pass_id', 'checked_by', 'result', 'reason', 'checked_at'
+        ]) &&
+        exists(passRef(request.resource.data.pass_id)) &&
+        isAssignedDriverOf(get(passRef(request.resource.data.pass_id)).data.bus_id)
+      );
+      allow update, delete: if false;
+    }
+  }
+}
