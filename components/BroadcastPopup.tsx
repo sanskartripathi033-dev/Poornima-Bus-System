@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Megaphone, X } from 'lucide-react';
 import { Badge } from '@/components/ui';
 import { DailyAnnouncement } from '@/lib/types';
@@ -16,12 +17,20 @@ export default function BroadcastPopup({
   busLabel?: string;
   onClose: () => void;
 }) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     const timer = setTimeout(onClose, 12000);
     return () => clearTimeout(timer);
   }, [announcement.id, onClose]);
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       className="fixed bottom-4 left-4 right-4 z-[1100] animate-fade-in sm:left-auto sm:right-6 sm:w-[360px]"
       role="alert"
@@ -57,6 +66,7 @@ export default function BroadcastPopup({
           <p className="mt-1.5 text-sm text-ink-2">{announcement.message}</p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

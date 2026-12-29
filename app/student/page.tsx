@@ -225,7 +225,7 @@ function StudentContent() {
 
   // Show a popup when the admin broadcasts a new notice. The existing notices
   // section stays as it is. Seen IDs are stored per student so each notice pops once.
-  const seenKey = profile ? `digibus_seen_announcements_${profile.id}` : '';
+  const seenKey = profile ? `digibus_seen_announcements_v2_${profile.id}` : '';
   useEffect(() => {
     if (!seenKey) return;
     try {
