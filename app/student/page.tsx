@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
 import AuthGuard from '@/components/AuthGuard';
 import RouteMap, { MapMarker } from '@/components/RouteMap';
 import DigitalPassCard from '@/components/DigitalPassCard';
+import BroadcastPopup from '@/components/BroadcastPopup';
 import {
   Badge,
   Card,
@@ -67,6 +68,8 @@ function StudentContent() {
   const [locations, setLocations] = useState<LiveLocation[]>([]);
   const [direction, setDirection] = useState<TripDirection>('to_campus');
   const [now, setNow] = useState(new Date());
+  const [popupAnnouncement, setPopupAnnouncement] = useState<DailyAnnouncement | null>(null);
+  const seenAnnouncementsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!profile) return;
@@ -219,6 +222,34 @@ function StudentContent() {
         .sort((a, b) => (b.created_at?.getTime() || 0) - (a.created_at?.getTime() || 0)),
     [announcements, myRouteId, trackedRouteId]
   );
+
+  // Show a popup when the admin broadcasts a new notice. The existing notices
+  // section stays as it is. Seen IDs are stored per student so each notice pops once.
+  const seenKey = profile ? `digibus_seen_announcements_${profile.id}` : '';
+  useEffect(() => {
+    if (!seenKey) return;
+    try {
+      const raw = localStorage.getItem(seenKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      seenAnnouncementsRef.current = new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      seenAnnouncementsRef.current = new Set();
+    }
+  }, [seenKey]);
+
+  useEffect(() => {
+    if (!seenKey) return;
+    const unseen = relevantAnnouncements.filter((a) => !seenAnnouncementsRef.current.has(a.id));
+    if (unseen.length === 0) return;
+    unseen.forEach((a) => seenAnnouncementsRef.current.add(a.id));
+    try {
+      const ids = Array.from(seenAnnouncementsRef.current).slice(-200);
+      localStorage.setItem(seenKey, JSON.stringify(ids));
+    } catch {
+      // localStorage may be unavailable; the in-memory set still prevents repeats.
+    }
+    setPopupAnnouncement(unseen[0]);
+  }, [relevantAnnouncements, seenKey]);
 
   const eligible = myPass?.validity_status === 'eligible';
   const hasPass = Boolean(myPass);
@@ -404,6 +435,23 @@ function StudentContent() {
           </div>
         )}
       </section>
+
+      {popupAnnouncement && (
+        <BroadcastPopup
+          announcement={popupAnnouncement}
+          routeLabel={
+            popupAnnouncement.route_id
+              ? routes.find((r) => r.id === popupAnnouncement.route_id)?.code
+              : undefined
+          }
+          busLabel={
+            popupAnnouncement.bus_id
+              ? buses.find((b) => b.id === popupAnnouncement.bus_id)?.bus_number
+              : undefined
+          }
+          onClose={() => setPopupAnnouncement(null)}
+        />
+      )}
 
       {/* Daily notices */}
       {relevantAnnouncements.length > 0 && (
